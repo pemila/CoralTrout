@@ -1,0 +1,28 @@
+{
+  "change": "silence-dual-approval",
+  "rep": 2,
+  "started_at": "2026-11-27T07:14:08Z",
+  "finished_at": "2026-11-27T07:15:06Z",
+  "duration_ms": 58000,
+  "arms": {
+    "a-orchestration": {
+      "code_changes": 0,
+      "ms": 0
+    },
+    "b-agent": {
+      "code_changes": 0,
+      "ms": 0
+    }
+  },
+  "shared": {
+    "code_changes": 4,
+    "note": "已知解重做"
+  },
+  "checks": [
+    {
+      "command": "pnpm test",
+      "result": "173 pass / 0 fail"
+    }
+  ],
+  "notes": "rep2 在已知解下重做，存在学习效应"
+}

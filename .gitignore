@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.local
+*.log
+data/
+.local/
+output/*.tmp
+.thinkrail/
+
+# Local experiment artifacts
+/experiments/preregistration.json
+/experiments/runs/

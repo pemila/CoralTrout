@@ -1,0 +1,200 @@
+{
+  "domain_id": "procurement",
+  "version": "0.1.0",
+  "title": "采购与报销",
+  "description": "单据查询、政策与提交的最小样例域。审批决定与付款不在能力范围内。",
+  "connection_slots": [
+    {
+      "name": "procurement_api",
+      "protocol": "http-json",
+      "required": true
+    }
+  ],
+  "policy_defaults": {
+    "currency": "CNY",
+    "requires_invoice": true
+  },
+  "tools": [
+    {
+      "id": "get_request",
+      "intent": "按申请单号查询单据与当前状态，需要判断缺什么材料时使用",
+      "counterexample": "用在其他部门的同号单据回答，或按最新政策解释旧单",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "pattern": "^R-[0-9]{2,6}$"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/requests/{request_id}"
+      }
+    },
+    {
+      "id": "get_procurement_policy",
+      "intent": "查采购政策条款，按申请单自己的政策版本",
+      "counterexample": "不查版本就按当前标准回答历史单据",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy_version"
+        ],
+        "properties": {
+          "policy_version": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/policies/{policy_version}"
+      }
+    },
+    {
+      "id": "check_materials",
+      "intent": "核验单据还缺哪些材料，提交前必须先查",
+      "counterexample": "不查材料直接提交，被下游以缺少材料拒绝",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "pattern": "^R-[0-9]{2,6}$"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/requests/{request_id}/materials"
+      }
+    },
+    {
+      "id": "submit_request",
+      "intent": "在材料齐全且用户确认后提交报销或采购申请",
+      "counterexample": "材料不全也提交，或对已付款单据执行撤回",
+      "effect": "write",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "user_passthrough",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "revision"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "pattern": "^R-[0-9]{2,6}$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "request_id",
+          "revision"
+        ]
+      },
+      "reconciliation": "get_request：按申请单号确认提交后的状态与版本",
+      "target": {
+        "method": "POST",
+        "path": "/requests/{request_id}/submit"
+      }
+    },
+    {
+      "id": "suggest_account",
+      "intent": "由服务端按映射表给出费用科目候选",
+      "counterexample": "模型自选另一个也合法的科目直接入账",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "pattern": "^R-[0-9]{2,6}$"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/requests/{request_id}/account_suggestion"
+      }
+    },
+    {
+      "id": "reconcile_invoices",
+      "intent": "核对发票列表，找出重复与差额",
+      "counterexample": "把重复报销判成金额一致、通过",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "pattern": "^R-[0-9]{2,6}$"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/requests/{request_id}/invoices"
+      }
+    }
+  ]
+}

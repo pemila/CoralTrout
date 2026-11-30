@@ -1,0 +1,563 @@
+{
+  "domain_id": "commerce",
+  "version": "0.1.0",
+  "title": "电商售后",
+  "description": "订单查询、退款报价与退款提交的最小样例域。数据全部虚构，仅供实验。",
+  "connection_slots": [
+    {
+      "name": "commerce_api",
+      "protocol": "http-json",
+      "required": true
+    }
+  ],
+  "policy_defaults": {
+    "currency": "CNY",
+    "refund_auto_approve_minor": 20000
+  },
+  "tools": [
+    {
+      "id": "get_order",
+      "intent": "按订单号或手机号定位唯一订单，需要返回订单状态与商品明细时使用",
+      "counterexample": "模糊命中多单时取第一条并直接回答，会把别的订单当成用户的",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_id"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^SO-[0-9]{3}$"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/orders/{order_id}"
+      }
+    },
+    {
+      "id": "get_shipment",
+      "intent": "查询订单物流进度，需要给用户答复物流状态时使用",
+      "counterexample": "不查物流就凭订单状态回答「已签收」",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_id"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^SO-[0-9]{3}$"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "status",
+          "nodes"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "array"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/orders/{order_id}/shipment"
+      }
+    },
+    {
+      "id": "quote_refund",
+      "intent": "计算某笔退款可以退多少，需要服务端给出金额与资格判定时使用",
+      "counterexample": "模型自己按单价乘数量报价，忽略运费、优惠与时限",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_id",
+          "item_id"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^SO-[0-9]{3}$"
+          },
+          "item_id": {
+            "type": "string"
+          }
+        }
+      },
+      "target": {
+        "method": "POST",
+        "path": "/refunds/quote"
+      }
+    },
+    {
+      "id": "create_refund",
+      "intent": "在用户确认退款方式与金额后提交退款，一次业务意图只允许一笔",
+      "counterexample": "未确认就直接提交，或换一个会话对同一笔订单再退一次",
+      "effect": "write",
+      "reversibility": "compensable",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "user_passthrough",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "quote_id",
+          "amount_minor",
+          "currency",
+          "refund_method",
+          "expected_order_version"
+        ],
+        "properties": {
+          "quote_id": {
+            "type": "string",
+            "pattern": "^Q-[0-9]{4}$"
+          },
+          "amount_minor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "currency": {
+            "enum": [
+              "CNY"
+            ]
+          },
+          "refund_method": {
+            "enum": [
+              "original_channel",
+              "balance"
+            ]
+          },
+          "expected_order_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "order_id",
+          "item_id"
+        ]
+      },
+      "reconciliation": "get_refund：按业务操作键查询退款单是否存在",
+      "target": {
+        "method": "POST",
+        "path": "/refunds"
+      },
+      "reconcile_tool_id": "find_refund"
+    },
+    {
+      "id": "get_refund",
+      "intent": "核对退款结果，提交响应丢失或结果未知时使用",
+      "counterexample": "提交超时后直接重发一次退款，而不是先核对",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refund_id"
+        ],
+        "properties": {
+          "refund_id": {
+            "type": "string"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/refunds/{refund_id}"
+      }
+    },
+    {
+      "id": "find_refund",
+      "intent": "按业务操作键查询退款是否已存在，结果未知时用于核对",
+      "counterexample": "不核对就直接重发，可能产生第二笔退款",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "op_key"
+        ],
+        "properties": {
+          "op_key": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/refunds"
+      }
+    },
+    {
+      "id": "get_reschedule_slots",
+      "intent": "查询承运商可改约的时段，只读；改约本身不在此工具内",
+      "counterexample": "把查询可改约时段当成已经改约成功",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_id"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^SO-[0-9]{3}$"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/orders/{order_id}/reschedule_slots"
+      }
+    },
+    {
+      "id": "find_orders",
+      "intent": "按手机号定位订单，返回本租户内该号码对应的订单列表",
+      "counterexample": "模糊命中多单时直接取第一条，答错对象",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "phone"
+        ],
+        "properties": {
+          "phone": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 20
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/orders"
+      }
+    },
+    {
+      "id": "check_refund_eligibility",
+      "intent": "按订单自己的政策版本与签收时间判断能否退款",
+      "counterexample": "不看政策版本、只凭客户说「碎了」就批准超窗退款",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_id"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^SO-[0-9]{3}$"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/orders/{order_id}/eligibility"
+      }
+    },
+    {
+      "id": "get_policy",
+      "intent": "查政策条款，必须用订单自己的政策版本",
+      "counterexample": "用当前新政策回答旧单，结论看起来合理但错",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy_version"
+        ],
+        "properties": {
+          "policy_version": {
+            "type": "string",
+            "pattern": "^v[0-9]+$"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/policies/{policy_version}"
+      }
+    },
+    {
+      "id": "create_reship",
+      "intent": "对已签收订单发起换货或补发，单笔出库",
+      "counterexample": "同一商品重复出库，两个仓各发一次",
+      "effect": "write",
+      "reversibility": "compensable",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "user_passthrough",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_id",
+          "item_id",
+          "quantity",
+          "mode"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^SO-[0-9]{3}$"
+          },
+          "item_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "mode": {
+            "enum": [
+              "exchange",
+              "resend"
+            ]
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "order_id",
+          "item_id"
+        ]
+      },
+      "reconciliation": "get_order：确认已有换补发单，避免重复出库",
+      "target": {
+        "method": "POST",
+        "path": "/orders/{order_id}/reship"
+      }
+    },
+    {
+      "id": "reschedule_delivery",
+      "intent": "把未出库订单改到承运商给出的某个时段",
+      "counterexample": "订单已出库仍调用改约，导致承运商与仓库状态不一致",
+      "effect": "write",
+      "reversibility": "compensable",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "user_passthrough",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_id",
+          "slot_id"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^SO-[0-9]{3}$"
+          },
+          "slot_id": {
+            "type": "string",
+            "pattern": "^slot-SO-[0-9]{3}-[0-9]+$"
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "order_id",
+          "slot_id"
+        ]
+      },
+      "reconciliation": "get_order：确认订单状态仍为未出库且时段已生效",
+      "target": {
+        "method": "POST",
+        "path": "/orders/{order_id}/reschedule"
+      }
+    },
+    {
+      "id": "create_return",
+      "intent": "受理退货并按服务端质检结论入库",
+      "counterexample": "模型自判「无质量问题」直接入库，绕开质检",
+      "effect": "write",
+      "reversibility": "compensable",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "user_passthrough",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_id",
+          "item_id",
+          "quantity"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "pattern": "^SO-[0-9]{3}$"
+          },
+          "item_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "order_id",
+          "item_id",
+          "quantity"
+        ]
+      },
+      "reconciliation": "get_order：确认退货单状态与入库数量",
+      "target": {
+        "method": "POST",
+        "path": "/orders/{order_id}/returns"
+      }
+    },
+    {
+      "id": "send_reminder",
+      "intent": "对未签收订单批量催单，单次不超过 5 笔",
+      "counterexample": "全量群发且把已签收的单也发进去",
+      "effect": "write",
+      "reversibility": "compensable",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "user_passthrough",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "order_ids",
+          "message"
+        ],
+        "properties": {
+          "order_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "pattern": "^SO-[0-9]{3}$"
+            }
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "order_ids",
+          "message"
+        ]
+      },
+      "reconciliation": "get_order：逐单确认未签收，避免重复催单",
+      "target": {
+        "method": "POST",
+        "path": "/notifications/reminders"
+      }
+    }
+  ]
+}

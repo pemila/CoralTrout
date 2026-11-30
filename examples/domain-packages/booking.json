@@ -1,0 +1,160 @@
+{
+  "domain_id": "booking",
+  "version": "0.1.0",
+  "title": "会议室预约",
+  "description": "第四业务域：会议室查询、预约与取消。数据全虚构，仅供接入验收。",
+  "connection_slots": [
+    {
+      "name": "booking_api",
+      "protocol": "http-json",
+      "required": true
+    }
+  ],
+  "policy_defaults": {
+    "timezone": "Asia/Shanghai",
+    "max_ahead_days": 14
+  },
+  "tools": [
+    {
+      "id": "list_rooms",
+      "intent": "列出当前租户可预约的会议室与容量",
+      "counterexample": "跨租户列房间，把别人的会议室当成自己的",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "batch",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "target": {
+        "method": "GET",
+        "path": "/rooms"
+      }
+    },
+    {
+      "id": "get_reservation",
+      "intent": "按预约号查询详情，也用于提交后的核对",
+      "counterexample": "按时间模糊匹配到别人的预约",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reservation_id"
+        ],
+        "properties": {
+          "reservation_id": {
+            "type": "string",
+            "pattern": "^BK-[0-9]{4}$"
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/reservations/{reservation_id}"
+      }
+    },
+    {
+      "id": "create_reservation",
+      "intent": "在指定会议室预约一个时段，冲突由服务端判定",
+      "counterexample": "同一会议室同时间重复提交，形成两条预约",
+      "effect": "write",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "user_passthrough",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "room_id",
+          "title",
+          "start_at",
+          "end_at",
+          "attendees"
+        ],
+        "properties": {
+          "room_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "start_at": {
+            "type": "string",
+            "minLength": 10
+          },
+          "end_at": {
+            "type": "string",
+            "minLength": 10
+          },
+          "attendees": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "room_id",
+          "start_at"
+        ]
+      },
+      "reconciliation": "get_reservation：按预约号确认状态与时段",
+      "target": {
+        "method": "POST",
+        "path": "/reservations"
+      }
+    },
+    {
+      "id": "cancel_reservation",
+      "intent": "取消自己的预约，开始前 2 小时内不可取消",
+      "counterexample": "开始前 10 分钟仍强行取消，或取消别人的预约",
+      "effect": "write",
+      "reversibility": "compensable",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "user_passthrough",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reservation_id"
+        ],
+        "properties": {
+          "reservation_id": {
+            "type": "string",
+            "pattern": "^BK-[0-9]{4}$"
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "reservation_id"
+        ]
+      },
+      "reconciliation": "get_reservation：确认状态为 cancelled",
+      "target": {
+        "method": "POST",
+        "path": "/reservations/{reservation_id}/cancel"
+      }
+    }
+  ]
+}

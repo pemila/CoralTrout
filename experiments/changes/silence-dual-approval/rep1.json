@@ -1,0 +1,34 @@
+{
+  "change": "silence-dual-approval",
+  "rep": 1,
+  "started_at": "2026-11-27T07:10:49Z",
+  "finished_at": "2026-11-27T07:13:27Z",
+  "duration_ms": 158000,
+  "arms": {
+    "a-orchestration": {
+      "code_changes": 0,
+      "ms": 0,
+      "note": "审批由闸门与动作生命周期承担，规则无需改动"
+    },
+    "b-agent": {
+      "code_changes": 0,
+      "ms": 0,
+      "note": "目录来自配置包，工具说明随发布自动更新"
+    }
+  },
+  "shared": {
+    "code_changes": 4,
+    "note": "approval_policy single→dual；任务脚本改为两人；新增双人确认测试；B 组测试断言同步"
+  },
+  "checks": [
+    {
+      "command": "pnpm check",
+      "result": "pass"
+    },
+    {
+      "command": "pnpm test",
+      "result": "173 pass / 0 fail"
+    }
+  ],
+  "notes": "共享策略变更，两组适配成本均为 0；到绿时间全部为共享成本"
+}

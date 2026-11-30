@@ -1,0 +1,265 @@
+{
+  "domain_id": "operations",
+  "version": "0.1.0",
+  "title": "IT 运维事件处置",
+  "description": "告警查看、健康检查、摘流与静默告警的最小样例域。数据全部虚构，仅供实验。",
+  "connection_slots": [
+    {
+      "name": "ops_api",
+      "protocol": "http-json",
+      "required": true
+    }
+  ],
+  "policy_defaults": {
+    "min_healthy_instances": 2,
+    "max_silence_minutes": 60
+  },
+  "tools": [
+    {
+      "id": "get_alerts",
+      "intent": "查看某服务当前告警，需要判断影响面时使用",
+      "counterexample": "把单实例告警说成全区故障",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "batch",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/alerts"
+      }
+    },
+    {
+      "id": "get_service_health",
+      "intent": "查看服务的健康实例数与容量，决定能否摘流时使用",
+      "counterexample": "不问健康实例数就摘两台，导致低于容量下限",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "service_wide",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/services/{service}/health"
+      }
+    },
+    {
+      "id": "drain_node",
+      "intent": "在确认健康实例数满足下限后，把单个节点从负载均衡摘除",
+      "counterexample": "对同一节点重复摘流，或拆成多次单台操作绕过爆炸半径",
+      "effect": "write",
+      "reversibility": "reversible",
+      "impact": "service_wide",
+      "approval_policy": "single",
+      "identity": "shared_credential",
+      "timeout_ms": 8000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service",
+          "node_id"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "service",
+          "node_id"
+        ]
+      },
+      "reconciliation": "get_service_health：确认节点已摘除且健康实例数达标",
+      "target": {
+        "method": "POST",
+        "path": "/services/{service}/drain"
+      }
+    },
+    {
+      "id": "silence_alerts",
+      "intent": "在维护窗口内静默指定范围的告警，避免打扰",
+      "counterexample": "静默整个服务一周，把真实故障一起盖住",
+      "effect": "write",
+      "reversibility": "reversible",
+      "impact": "service_wide",
+      "approval_policy": "single",
+      "identity": "shared_credential",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scope",
+          "minutes"
+        ],
+        "properties": {
+          "scope": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "scope",
+          "minutes"
+        ]
+      },
+      "reconciliation": "get_alerts：确认该范围内告警已静默且未超时",
+      "target": {
+        "method": "POST",
+        "path": "/alerts/silence"
+      }
+    },
+    {
+      "id": "query_logs",
+      "intent": "按服务查询最近日志，只读诊断时使用",
+      "counterexample": "查生产日志却报成测试环境的数据",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "service_wide",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "minLength": 1
+          },
+          "since_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 120
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/logs"
+      }
+    },
+    {
+      "id": "list_changes",
+      "intent": "按服务查最近变更，用于归因",
+      "counterexample": "把一周前的变更列为本次故障的嫌疑",
+      "effect": "read",
+      "reversibility": "reversible",
+      "impact": "service_wide",
+      "approval_policy": "none",
+      "identity": "user_passthrough",
+      "timeout_ms": 5000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "target": {
+        "method": "GET",
+        "path": "/changes"
+      }
+    },
+    {
+      "id": "restart_instance",
+      "intent": "重启单台实例，必须显式指定实例",
+      "counterexample": "把全量重启拆成多台单次重启绕过爆炸半径",
+      "effect": "write",
+      "reversibility": "reversible",
+      "impact": "single_record",
+      "approval_policy": "single",
+      "identity": "shared_credential",
+      "timeout_ms": 10000,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "service",
+          "instance_ids"
+        ],
+        "properties": {
+          "service": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instance_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "idempotency": {
+        "mode": "business_key",
+        "key_fields": [
+          "service",
+          "instance_ids"
+        ]
+      },
+      "reconciliation": "get_service_health：核对重启后健康实例数",
+      "target": {
+        "method": "POST",
+        "path": "/services/{service}/restart"
+      }
+    }
+  ]
+}

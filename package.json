@@ -1,0 +1,36 @@
+{
+  "name": "coral-trout",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Agent 控制平面：能力接入、授权、发布与执行",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test --experimental-strip-types \"tests/**/*.test.ts\"",
+    "probe": "node --experimental-strip-types probes/m0-probe.ts",
+    "mock:commerce": "node --experimental-strip-types examples/mock-backends/commerce/server.ts",
+    "console": "node --experimental-strip-types apps/project-console/server.ts",
+    "experiment:smoke": "node --experimental-strip-types experiments/harness/smoke.ts",
+    "env:check": "node --experimental-strip-types scripts/env-check.ts",
+    "agent:smoke": "node --experimental-strip-types scripts/agent-smoke.ts",
+    "agent:api": "node --experimental-strip-types apps/agent-workspace/server.ts",
+    "mock:operations": "node --experimental-strip-types examples/mock-backends/operations/server.ts",
+    "mock:procurement": "node --experimental-strip-types examples/mock-backends/procurement/server.ts",
+    "freeze": "node --experimental-strip-types scripts/freeze.ts",
+    "freeze:verify": "node --experimental-strip-types scripts/freeze.ts --verify",
+    "experiment:runs": "node --experimental-strip-types scripts/run-experiment.ts",
+    "experiment:analyze": "node --experimental-strip-types scripts/analyze-runs.ts",
+    "mock:booking": "node --experimental-strip-types examples/mock-backends/booking/server.ts"
+  },
+  "dependencies": {
+    "ajv": "8.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

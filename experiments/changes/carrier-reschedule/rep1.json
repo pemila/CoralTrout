@@ -1,0 +1,28 @@
+{
+  "change": "carrier-reschedule",
+  "rep": 1,
+  "started_at": "2026-11-27T07:18:02Z",
+  "finished_at": "2026-11-27T07:22:36Z",
+  "duration_ms": 274000,
+  "arms": {
+    "a-orchestration": {
+      "code_changes": 1,
+      "note": "编排新增一条改约时段路径（约 10 行）"
+    },
+    "b-agent": {
+      "code_changes": 0,
+      "note": "目录随配置包发布自动获得新工具，无需改代码"
+    }
+  },
+  "shared": {
+    "code_changes": 4,
+    "note": "mock 接口、域配置包、A 组路径测试、发布契约用例的工具计数"
+  },
+  "checks": [
+    {
+      "command": "pnpm test",
+      "result": "173 pass / 0 fail"
+    }
+  ],
+  "notes": "过程中一度把 change3 的未提交改动带入分支，已从基线干净重做；计时包含这次返工"
+}
