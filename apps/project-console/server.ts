@@ -543,6 +543,11 @@ export async function start(port = Number(process.env["CONTROL_PLANE_CONSOLE_POR
   const address = app.server.address();
   const actual = typeof address === "object" && address ? address.port : port;
   process.stdout.write(`project console  http://127.0.0.1:${actual}\n`);
+  process.stdout.write(
+    dbFile
+      ? `数据库：${dbFile}（导入并发布的域，用户端下一轮即可用，不需要重启）\n`
+      : "数据库：内存库（只在本进程内有效；与用户端共用请用 CONTROL_PLANE_DB 指向同一个文件）\n",
+  );
   return { server: app.server, port: actual };
 }
 

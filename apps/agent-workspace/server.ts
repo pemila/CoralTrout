@@ -411,6 +411,12 @@ export async function startAgentApp(port?: number): Promise<{ server: Server; po
   const address = app.server.address();
   const actual = typeof address === "object" && address ? address.port : listenPort;
   process.stdout.write(`agent workspace  http://127.0.0.1:${actual}\n`);
+  const dbFile = process.env["CONTROL_PLANE_DB"] ?? ":memory:";
+  process.stdout.write(
+    dbFile === ":memory:"
+      ? "数据库：内存库（只在本进程内有效；与管理端共用请用 CONTROL_PLANE_DB 指向同一个文件）\n"
+      : `数据库：${dbFile}（新增业务域不需要重启，下一轮即可用）\n`,
+  );
   return { server: app.server, port: actual };
 }
 
