@@ -14,6 +14,37 @@
     "timezone": "Asia/Shanghai",
     "max_ahead_days": 14
   },
+  "routing": {
+    "keywords": [
+      "会议室",
+      "培训室",
+      "预约",
+      "订房",
+      "订会议室"
+    ],
+    "actions": [
+      {
+        "key": "booking",
+        "keywords": [
+          "预约",
+          "订房",
+          "订会议室",
+          "取消预约"
+        ]
+      }
+    ],
+    "objects": [
+      {
+        "kind": "reservation",
+        "label": "预约",
+        "id_params": [
+          "reservation_id"
+        ],
+        "mention": "\\b(BK-[0-9]{4})\\b",
+        "normalize": "upper"
+      }
+    ]
+  },
   "tools": [
     {
       "id": "list_rooms",
@@ -54,7 +85,8 @@
         "properties": {
           "reservation_id": {
             "type": "string",
-            "pattern": "^BK-[0-9]{4}$"
+            "pattern": "^BK-[0-9]{4}$",
+            "title": "预约号"
           }
         }
       },
@@ -86,25 +118,30 @@
         "properties": {
           "room_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "会议室"
           },
           "title": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 60
+            "maxLength": 60,
+            "title": "主题"
           },
           "start_at": {
             "type": "string",
-            "minLength": 10
+            "minLength": 10,
+            "title": "开始时间"
           },
           "end_at": {
             "type": "string",
-            "minLength": 10
+            "minLength": 10,
+            "title": "结束时间"
           },
           "attendees": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 50
+            "maximum": 50,
+            "title": "参会人数"
           }
         }
       },
@@ -140,7 +177,8 @@
         "properties": {
           "reservation_id": {
             "type": "string",
-            "pattern": "^BK-[0-9]{4}$"
+            "pattern": "^BK-[0-9]{4}$",
+            "title": "预约号"
           }
         }
       },

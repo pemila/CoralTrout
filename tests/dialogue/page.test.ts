@@ -7,6 +7,7 @@ import { createAgentApp, type AgentApp } from "../../apps/agent-workspace/server
 import type { ModelConfig } from "../../src/config/env.ts";
 import type { DomainPackage } from "../../src/contracts/domain-package.ts";
 import { fetchCommits, resetMock, startMock } from "../../experiments/harness/environment.ts";
+import { newMemory } from "../../src/dialogue/memory.ts";
 import { startFakeModel, type FakeReply } from "../support/fake-model.ts";
 
 const commerce = JSON.parse(
@@ -180,6 +181,96 @@ test("页面：写操作显示确认卡片，确认后变为已完成", async ()
     const after = await get(harness, decided.location ?? "/");
     assert.match(after.html, /已完成/);
     assert.equal((await fetchCommits(mockBase)).length, 1);
+  } finally {
+    await harness.close();
+    await fake.close();
+  }
+});
+
+test("页面：待澄清时列出候选，选择后按原消息续办", async () => {
+  await resetMock(mockBase);
+  const fake = await startFakeModel([{ message: { content: "周六有 10 点与 14 点两个时段" } }]);
+  const harness = await startApp(fake.base);
+  try {
+    const dialogue = harness.app.dialogue;
+    assert.ok(dialogue);
+    const account = harness.app.accounts.findByUsername("u-1");
+    assert.ok(account);
+    const conversation = dialogue.createConversation(account);
+    for (const order of ["SO-005", "SO-006"]) {
+      const intent = `把 ${order} 改到周六配送`;
+      const task = dialogue.conversations.createTask({ conversationId: conversation.id, intent });
+      dialogue.conversations.insertMemory({
+        taskId: task.id,
+        ...newMemory(intent, new Date().toISOString()),
+        businessObject: { kind: "order", id: order },
+        pendingField: { key: "delivery_day", toolId: "reschedule_delivery", property: "slot_id", schema: {}, question: "哪一天？", constraints: [] },
+      });
+    }
+
+    const sent = await post(harness, `/c/${conversation.id}/messages`, { text: "那周六呢？", clientMessageId: "page-m-1" });
+    assert.equal(sent.status, 303);
+    const page = await get(harness, `/c/${conversation.id}`);
+    assert.match(page.html, /要处理哪一笔/);
+    assert.match(page.html, /选择：/);
+
+    const replyPath = /action="(\/c\/[^"]+\/turns\/[^"]+\/reply)"/.exec(page.html)?.[1];
+    assert.ok(replyPath, "页面应提供澄清选项表单");
+    const taskId = /name="taskId" value="([0-9a-f-]+)"/.exec(page.html)?.[1];
+    assert.ok(taskId);
+
+    const chosen = await post(harness, replyPath as string, { taskId, text: "选择：SO-005", clientMessageId: "page-m-2" });
+    assert.equal(chosen.status, 303);
+    const after = await get(harness, `/c/${conversation.id}`);
+    assert.match(after.html, /周六有 10 点与 14 点两个时段/);
+    assert.match(after.html, /选择：SO-005/);
+    assert.equal(dialogue.conversations.getMemory(taskId as string)?.conditions.length, 1);
+  } finally {
+    await harness.close();
+    await fake.close();
+  }
+});
+
+test("页面：确认卡片带 actionId，服务端拒绝旧卡片", async () => {
+  await resetMock(mockBase);
+  const quoteResponse = await fetch(`${mockBase}/refunds/quote`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tenant-id": "t-a" },
+    body: JSON.stringify({ order_id: "SO-001", item_id: "cup-1" }),
+  });
+  const quoted = (await quoteResponse.json()) as { id: string; amount_minor: number; order_version: number };
+  const args = (method: string) =>
+    JSON.stringify({
+      quote_id: quoted.id,
+      amount_minor: quoted.amount_minor,
+      currency: "CNY",
+      refund_method: method,
+      expected_order_version: quoted.order_version,
+    });
+  const fake = await startFakeModel([
+    { message: { content: null, tool_calls: [{ id: "c1", function: { name: "create_refund", arguments: args("original_channel") } }] } },
+    { message: { content: null, tool_calls: [{ id: "c2", function: { name: "create_refund", arguments: args("balance") } }] } },
+  ]);
+  const harness = await startApp(fake.base);
+  try {
+    const created = await post(harness, "/conversations/new", { text: "订单 SO-001 的杯子碎了，退掉这只" });
+    const first = await get(harness, created.location ?? "/");
+    const oldActionId = /name="actionId" value="([0-9a-f-]+)"/.exec(first.html)?.[1];
+    const taskId = /\/t\/([0-9a-f-]+)\/decision/.exec(first.html)?.[1];
+    assert.ok(oldActionId);
+    assert.ok(taskId);
+
+    const changed = await post(harness, `/c/${(created.location ?? "/").replace("/c/", "")}/messages`, { text: "改成退到余额", clientMessageId: "page-m-3" });
+    assert.equal(changed.status, 303);
+    const second = await get(harness, (created.location ?? "/") as string);
+    assert.match(second.html, /退款方式/);
+    assert.match(second.html, /退到余额/);
+
+    const stale = await post(harness, `/t/${taskId}/decision`, { decision: "approve", actionId: oldActionId });
+    assert.equal(stale.status, 303);
+    const after = await get(harness, stale.location ?? "/");
+    assert.match(after.html, /新的提议/);
+    assert.equal((await fetchCommits(mockBase)).length, 0, "旧卡片不能产生写入");
   } finally {
     await harness.close();
     await fake.close();

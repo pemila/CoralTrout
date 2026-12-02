@@ -91,7 +91,7 @@ export function renderOverview(input: PageShell & { showNewForm: boolean }): str
 
   const form = input.showNewForm
     ? `<form class="gp-form-inline" method="post" action="/projects">
-         <label>项目名称<input class="gp-input" name="name" required maxlength="32" placeholder="例如：商城售后"></label>
+         <label>项目名称<input class="gp-input" name="name" required maxlength="32" placeholder="例如：客户支持"></label>
          <button class="gp-button gp-button-primary" type="submit">创建项目</button>
        </form>`
     : "";
@@ -269,7 +269,7 @@ function checksPanel(input: PageShell & ProjectPageData): string {
   const trial = input.trialTools.length
     ? `<form class="gp-form-inline" method="post" action="/projects/${esc(input.project.id)}/trial">
          <label>工具<select class="gp-input" name="tool_id">${toolOptions}</select></label>
-         <label>参数 JSON<textarea class="gp-input" name="args" rows="3" spellcheck="false" placeholder='{"order_id":"SO-001"}'>{}</textarea></label>
+         <label>参数 JSON<textarea class="gp-input" name="args" rows="3" spellcheck="false" placeholder='{"参数名":"值"}'>{}</textarea></label>
          <button class="gp-button gp-button-primary" type="submit">试跑</button>
        </form>
        <p class="gp-muted">试跑走真实闸门与真实下游。写能力在 M3 的确认与幂等就绪前不开放。</p>`

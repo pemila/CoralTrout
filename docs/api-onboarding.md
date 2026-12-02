@@ -44,6 +44,43 @@
 }
 ```
 
+### 声明路由与业务对象
+
+业务域配置包可以带一段 `routing`，告诉控制平面「用户这么说时，大概是在说本域的事」以及「业务对象长什么样」。词表与 ID 形态属于业务域，控制平面不内置任何具体域的说法。
+
+```json
+"routing": {
+  "keywords": ["会议室", "培训室", "预约", "订房"],
+  "actions": [
+    { "key": "booking", "keywords": ["预约", "订房", "订会议室", "取消预约"] }
+  ],
+  "objects": [
+    {
+      "kind": "reservation",
+      "label": "预约",
+      "id_params": ["reservation_id"],
+      "mention": "\\b(BK-[0-9]{4})\\b",
+      "normalize": "upper"
+    }
+  ]
+}
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `keywords` | 命中任意一个就认为请求可能属于本域；可省略，省略时不按关键词过滤 |
+| `actions[].keywords` | 域内动作说法，用于区分「另一项独立请求」；同时参与域命中 |
+| `objects[].kind` / `label` | 业务对象类型与展示名称，会写进任务记忆与确认卡片 |
+| `objects[].id_params` | 工具入参里承载对象标识的字段名，必须至少被一个工具使用 |
+| `objects[].mention` / `id_template` | 从用户原话里识别对象引用的正则，以及用捕获组拼出规范 ID 的模板 |
+| `objects[].normalize` | `upper` / `lower` / `none` |
+
+导入 OpenAPI 时，把同一段 `routing` 放在根节点的 `x-control-plane` 下即可透传。省略 `routing` 的域仍然能执行与发布，但平台认不出它的对象和说法，归属判定只能交给模型或直接向用户确认。
+
+`routing` 属于域定义版本，导入后不能原地修改：改词表或对象形态要发新版本再重新绑定发布。同一个域存在多个版本时，路由、动作词与业务对象统一取最新版本。
+
+工具入参的每个属性请写 `title`，页面确认卡片直接显示它；需要金额或枚举显示时，可以用 `x-format: "money_minor"`、`x-enum-labels` 这类展示扩展。
+
 ## 导入自己的 API
 
 导入器支持 OpenAPI 3.x JSON、GET/POST/PUT/PATCH/DELETE、路径和查询参数、JSON 请求体，以及指向 `#/components/schemas/` 的本地 schema 引用。`operationId` 转换为工具标识，参数和请求体合并为工具的输入 schema。

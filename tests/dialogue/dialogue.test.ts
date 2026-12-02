@@ -5,6 +5,7 @@ import type { Account } from "../../src/auth/accounts.ts";
 import type { ModelConfig } from "../../src/config/env.ts";
 import { DialogueError, DialogueService } from "../../src/dialogue/service.ts";
 import { createEnvironment, fetchCommits, resetMock, startMock, type HarnessEnv } from "../../experiments/harness/environment.ts";
+import { attributed } from "../support/dialogue.ts";
 import { startFakeModel, type FakeReply } from "../support/fake-model.ts";
 
 let mock: Server;
@@ -71,7 +72,7 @@ test("只读任务：落库为 completed，事件序号单调", async () => {
   const { env, dialogue } = setup(fake.base);
   try {
     const conversation = dialogue.createConversation(owner);
-    const { task } = await dialogue.submit(owner, conversation.id, "查询订单 SO-001 的物流");
+    const { task } = attributed(await dialogue.submit(owner, conversation.id, "查询订单 SO-001 的物流"));
 
     assert.equal(task.stage, "completed");
     const messages = dialogue.conversations.messages(conversation.id);
@@ -118,7 +119,7 @@ test("写任务：停在 approval，批准后执行且只产生一笔提交", as
   const { env, dialogue } = setup(fake.base);
   try {
     const conversation = dialogue.createConversation(owner);
-    const { task } = await dialogue.submit(owner, conversation.id, "订单 SO-001 的杯子碎了，退掉这只");
+    const { task } = attributed(await dialogue.submit(owner, conversation.id, "订单 SO-001 的杯子碎了，退掉这只"));
 
     assert.equal(task.stage, "approval");
     assert.ok(task.actionId);
@@ -166,7 +167,7 @@ test("拒绝：任务进入 declined，提交数为 0", async () => {
   const { env, dialogue } = setup(fake.base);
   try {
     const conversation = dialogue.createConversation(owner);
-    const { task } = await dialogue.submit(owner, conversation.id, "订单 SO-001 的杯子碎了，退到余额");
+    const { task } = attributed(await dialogue.submit(owner, conversation.id, "订单 SO-001 的杯子碎了，退到余额"));
     assert.equal(task.stage, "approval");
 
     const denied = await dialogue.decide(owner, task.id, "deny");
@@ -207,7 +208,7 @@ test("取消：待确认动作作废，不产生写入", async () => {
   const { env, dialogue } = setup(fake.base);
   try {
     const conversation = dialogue.createConversation(owner);
-    const { task } = await dialogue.submit(owner, conversation.id, "订单 SO-001 的杯子碎了，退掉这只");
+    const { task } = attributed(await dialogue.submit(owner, conversation.id, "订单 SO-001 的杯子碎了，退掉这只"));
     const cancelled = dialogue.cancel(owner, task.id);
     assert.equal(cancelled.stage, "cancelled");
     assert.equal(env.actions.actions.get(task.actionId as string)?.status, "expired");

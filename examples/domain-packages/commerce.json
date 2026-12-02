@@ -14,6 +14,89 @@
     "currency": "CNY",
     "refund_auto_approve_minor": 20000
   },
+  "routing": {
+    "keywords": [
+      "订单",
+      "物流",
+      "快递",
+      "退款",
+      "退货",
+      "售后",
+      "破损",
+      "签收",
+      "改约",
+      "改期",
+      "换货",
+      "补发",
+      "催单",
+      "配送",
+      "送货"
+    ],
+    "actions": [
+      {
+        "key": "reschedule",
+        "keywords": [
+          "改约",
+          "改期",
+          "改到",
+          "配送时间",
+          "送货时间",
+          "换个时间"
+        ]
+      },
+      {
+        "key": "refund",
+        "keywords": [
+          "退款",
+          "退货",
+          "退掉",
+          "退多少",
+          "退到",
+          "能退",
+          "退钱",
+          "退这只",
+          "退这单"
+        ]
+      },
+      {
+        "key": "reship",
+        "keywords": [
+          "换货",
+          "补发",
+          "重发"
+        ]
+      },
+      {
+        "key": "remind",
+        "keywords": [
+          "催单",
+          "催一下",
+          "提醒"
+        ]
+      },
+      {
+        "key": "shipment",
+        "keywords": [
+          "物流",
+          "快递",
+          "签收",
+          "到哪了"
+        ]
+      }
+    ],
+    "objects": [
+      {
+        "kind": "order",
+        "label": "订单",
+        "id_params": [
+          "order_id"
+        ],
+        "mention": "\\bSO[- ]?([0-9]{3})\\b",
+        "id_template": "SO-{1}",
+        "normalize": "upper"
+      }
+    ]
+  },
   "tools": [
     {
       "id": "get_order",
@@ -34,7 +117,8 @@
         "properties": {
           "order_id": {
             "type": "string",
-            "pattern": "^SO-[0-9]{3}$"
+            "pattern": "^SO-[0-9]{3}$",
+            "title": "订单号"
           }
         }
       },
@@ -81,7 +165,8 @@
         "properties": {
           "order_id": {
             "type": "string",
-            "pattern": "^SO-[0-9]{3}$"
+            "pattern": "^SO-[0-9]{3}$",
+            "title": "订单号"
           }
         }
       },
@@ -129,10 +214,12 @@
         "properties": {
           "order_id": {
             "type": "string",
-            "pattern": "^SO-[0-9]{3}$"
+            "pattern": "^SO-[0-9]{3}$",
+            "title": "订单号"
           },
           "item_id": {
-            "type": "string"
+            "type": "string",
+            "title": "商品"
           }
         }
       },
@@ -143,8 +230,8 @@
     },
     {
       "id": "create_refund",
-      "intent": "在用户确认退款方式与金额后提交退款，一次业务意图只允许一笔",
-      "counterexample": "未确认就直接提交，或换一个会话对同一笔订单再退一次",
+      "intent": "只处理退款、不退实物时使用：在用户确认退款方式与金额后提交退款，一次业务意图只允许一笔",
+      "counterexample": "用户要求把商品退回仓库或换货时误用本工具，会把退款与仓内入库混成一次操作",
       "effect": "write",
       "reversibility": "compensable",
       "impact": "single_record",
@@ -164,26 +251,37 @@
         "properties": {
           "quote_id": {
             "type": "string",
-            "pattern": "^Q-[0-9]{4}$"
+            "pattern": "^Q-[0-9]{4}$",
+            "title": "报价单"
           },
           "amount_minor": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "title": "金额",
+            "x-format": "money_minor",
+            "x-currency-field": "currency"
           },
           "currency": {
             "enum": [
               "CNY"
-            ]
+            ],
+            "title": "币种"
           },
           "refund_method": {
             "enum": [
               "original_channel",
               "balance"
-            ]
+            ],
+            "title": "退款方式",
+            "x-enum-labels": {
+              "original_channel": "原路退回",
+              "balance": "退到余额"
+            }
           },
           "expected_order_version": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "title": "订单版本"
           }
         }
       },
@@ -219,7 +317,8 @@
         ],
         "properties": {
           "refund_id": {
-            "type": "string"
+            "type": "string",
+            "title": "退款单号"
           }
         }
       },
@@ -247,7 +346,8 @@
         "properties": {
           "op_key": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "业务操作键"
           }
         }
       },
@@ -275,7 +375,8 @@
         "properties": {
           "order_id": {
             "type": "string",
-            "pattern": "^SO-[0-9]{3}$"
+            "pattern": "^SO-[0-9]{3}$",
+            "title": "订单号"
           }
         }
       },
@@ -304,7 +405,8 @@
           "phone": {
             "type": "string",
             "minLength": 6,
-            "maxLength": 20
+            "maxLength": 20,
+            "title": "手机号"
           }
         }
       },
@@ -332,7 +434,8 @@
         "properties": {
           "order_id": {
             "type": "string",
-            "pattern": "^SO-[0-9]{3}$"
+            "pattern": "^SO-[0-9]{3}$",
+            "title": "订单号"
           }
         }
       },
@@ -360,7 +463,8 @@
         "properties": {
           "policy_version": {
             "type": "string",
-            "pattern": "^v[0-9]+$"
+            "pattern": "^v[0-9]+$",
+            "title": "政策版本"
           }
         }
       },
@@ -391,22 +495,30 @@
         "properties": {
           "order_id": {
             "type": "string",
-            "pattern": "^SO-[0-9]{3}$"
+            "pattern": "^SO-[0-9]{3}$",
+            "title": "订单号"
           },
           "item_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "商品"
           },
           "quantity": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 2
+            "maximum": 2,
+            "title": "数量"
           },
           "mode": {
             "enum": [
               "exchange",
               "resend"
-            ]
+            ],
+            "title": "处理方式",
+            "x-enum-labels": {
+              "exchange": "换货",
+              "resend": "补发"
+            }
           }
         }
       },
@@ -443,11 +555,13 @@
         "properties": {
           "order_id": {
             "type": "string",
-            "pattern": "^SO-[0-9]{3}$"
+            "pattern": "^SO-[0-9]{3}$",
+            "title": "订单号"
           },
           "slot_id": {
             "type": "string",
-            "pattern": "^slot-SO-[0-9]{3}-[0-9]+$"
+            "pattern": "^slot-SO-[0-9]{3}-[0-9]+$",
+            "title": "时段"
           }
         }
       },
@@ -466,8 +580,8 @@
     },
     {
       "id": "create_return",
-      "intent": "受理退货并按服务端质检结论入库",
-      "counterexample": "模型自判「无质量问题」直接入库，绕开质检",
+      "intent": "商品需要退回仓库并按质检结论入库时使用；只退钱、不退货的用 create_refund",
+      "counterexample": "用户只是要退钱，却走了退货入库，凭空多出一次物流与质检",
       "effect": "write",
       "reversibility": "compensable",
       "impact": "single_record",
@@ -485,16 +599,19 @@
         "properties": {
           "order_id": {
             "type": "string",
-            "pattern": "^SO-[0-9]{3}$"
+            "pattern": "^SO-[0-9]{3}$",
+            "title": "订单号"
           },
           "item_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "商品"
           },
           "quantity": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 2
+            "maximum": 2,
+            "title": "数量"
           }
         }
       },
@@ -537,12 +654,14 @@
             "items": {
               "type": "string",
               "pattern": "^SO-[0-9]{3}$"
-            }
+            },
+            "title": "订单号列表"
           },
           "message": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120
+            "maxLength": 120,
+            "title": "通知内容"
           }
         }
       },

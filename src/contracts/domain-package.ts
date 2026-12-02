@@ -34,6 +34,47 @@ export interface ToolContract {
   target?: { method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"; path: string };
 }
 
+/**
+ * 业务对象声明：**对象怎么从用户话里认出来、从哪个入参核实**由业务域定义，
+ * 控制平面只按声明通用地使用，不内置任何具体域的 ID 形态或字段名。
+ */
+export interface DomainObjectSpec {
+  /** 业务域自定义的对象类型，例如 order */
+  kind: string;
+  /** 展示用名称，例如 订单 */
+  label: string;
+  /** 工具入参里承载对象标识的字段名，按优先级排列 */
+  id_params: string[];
+  /** 从用户消息里识别对象引用的正则；捕获组 1 是 ID，没有捕获组时取整个匹配 */
+  mention?: string;
+  /** 用捕获组拼出规范 ID，例如 SO-{1}；省略时用捕获组 1 或整个匹配 */
+  id_template?: string;
+  /** ID 规范化方式 */
+  normalize?: "upper" | "lower" | "none";
+}
+
+/** 同一业务域内不同动作的说法，用于判断「是不是另一项独立请求」。 */
+export interface DomainActionSpec {
+  key: string;
+  keywords: string[];
+}
+
+/** 业务域自带的路由声明：关键词、动作词与业务对象。 */
+export interface DomainRoutingSpec {
+  /** 这条消息像不像本域的事 */
+  keywords?: string[];
+  actions?: DomainActionSpec[];
+  /** 一个业务域可以有多个业务对象，例如申请单与发票 */
+  objects?: DomainObjectSpec[];
+}
+
+/** 任务记忆与路由里引用的业务对象；label 来自业务域声明。 */
+export interface BusinessObjectRef {
+  kind: string;
+  id: string;
+  label?: string;
+}
+
 export interface ConnectionSlot {
   name: string;
   protocol: "http-json";
@@ -47,6 +88,8 @@ export interface DomainPackage {
   description?: string;
   connection_slots: ConnectionSlot[];
   policy_defaults?: Record<string, unknown>;
+  /** 路由声明由业务域提供，控制平面不内置具体域的词表 */
+  routing?: DomainRoutingSpec;
   tools: ToolContract[];
 }
 
@@ -100,6 +143,42 @@ const toolSchema: SchemaObject = {
   },
 };
 
+const objectSchema: SchemaObject = {
+  type: "object",
+  additionalProperties: false,
+  required: ["kind", "label", "id_params"],
+  properties: {
+    kind: { type: "string", pattern: "^[a-z][a-z0-9_]{1,31}$" },
+    label: { type: "string", minLength: 1 },
+    id_params: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } },
+    mention: { type: "string", minLength: 1 },
+    id_template: { type: "string", minLength: 1 },
+    normalize: { enum: ["upper", "lower", "none"] },
+  },
+};
+
+const routingSchema: SchemaObject = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    keywords: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } },
+    actions: {
+      type: "array",
+      minItems: 1,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["key", "keywords"],
+        properties: {
+          key: { type: "string", pattern: "^[a-z][a-z0-9_]{1,31}$" },
+          keywords: { type: "array", minItems: 1, items: { type: "string", minLength: 1 } },
+        },
+      },
+    },
+    objects: { type: "array", minItems: 1, items: { $ref: "#/definitions/object" } },
+  },
+};
+
 export const domainPackageSchema: SchemaObject = {
   $id: "https://grouper.local/schemas/domain-package.json",
   $schema: "http://json-schema.org/draft-07/schema#",
@@ -126,9 +205,10 @@ export const domainPackageSchema: SchemaObject = {
       },
     },
     policy_defaults: { type: "object" },
+    routing: { $ref: "#/definitions/routing" },
     tools: { type: "array", minItems: 1, items: { $ref: "#/definitions/tool" } },
   },
-  definitions: { tool: toolSchema },
+  definitions: { tool: toolSchema, routing: routingSchema, object: objectSchema },
 };
 
 /**
@@ -150,6 +230,49 @@ export function domainPackageProblems(pkg: DomainPackage): string[] {
     }
     if (tool.effect === "read" && tool.approval_policy === "dual") {
       problems.push(`${tool.id}：读工具不应要求双人确认`);
+    }
+  }
+  problems.push(...routingProblems(pkg));
+  return problems;
+}
+
+/**
+ * 路由声明的自洽性：正则要能编译，对象字段名要真的出现在某个工具的入参里。
+ * 这里只检查「声明是否可用」，不检查任何具体业务域的词。
+ */
+function routingProblems(pkg: DomainPackage): string[] {
+  const routing = pkg.routing;
+  if (!routing) return [];
+  const problems: string[] = [];
+  const keys = new Set<string>();
+  for (const action of routing.actions ?? []) {
+    if (keys.has(action.key)) problems.push(`routing.actions 重复的 key：${action.key}`);
+    keys.add(action.key);
+    if (action.keywords.length === 0) problems.push(`routing.actions.${action.key}：至少需要一个关键词`);
+  }
+  const declared = new Set<string>();
+  for (const tool of pkg.tools) {
+    const properties = tool.input_schema?.["properties"];
+    if (properties && typeof properties === "object") {
+      for (const name of Object.keys(properties as Record<string, unknown>)) declared.add(name);
+    }
+  }
+  const kinds = new Set<string>();
+  for (const object of routing.objects ?? []) {
+    if (kinds.has(object.kind)) problems.push(`routing.objects 重复的 kind：${object.kind}`);
+    kinds.add(object.kind);
+    if (object.mention) {
+      try {
+        new RegExp(object.mention);
+      } catch {
+        problems.push(`routing.objects.${object.kind}.mention 不是合法的正则：${object.mention}`);
+      }
+    }
+    if (object.id_template && !/\{\d+\}/.test(object.id_template)) {
+      problems.push(`routing.objects.${object.kind}.id_template 需要用 {1} 这样的捕获组占位`);
+    }
+    for (const param of object.id_params) {
+      if (!declared.has(param)) problems.push(`routing.objects.${object.kind}.id_params 里的 ${param} 没有任何工具入参使用`);
     }
   }
   return problems;

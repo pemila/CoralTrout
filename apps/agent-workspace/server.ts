@@ -69,6 +69,24 @@ function parseForm(text: string): URLSearchParams {
   return new URLSearchParams(text);
 }
 
+/** 文本页与 JSON 接口共用一套归属参数。 */
+/** 动作对应工具的入参 schema；字段名称与显示格式只从业务域定义里取。 */
+function toolSchemaOf(store: ProjectStore, action: ActionRecord): Record<string, unknown> | null {
+  const binding = store.getBinding(action.bindingId);
+  if (!binding) return null;
+  const record = store.getDomainPackage(binding.domainPackageId);
+  if (!record) return null;
+  const tools = (record.payload as { tools?: Array<{ id: string; input_schema?: Record<string, unknown> }> }).tools ?? [];
+  const tool = tools.find((candidate) => candidate.id === action.toolId);
+  return tool?.input_schema ?? null;
+}
+
+function formOptions(form: URLSearchParams): { clientMessageId: string; replyToTaskId?: string } {
+  const clientMessageId = form.get("clientMessageId") ?? crypto.randomUUID();
+  const replyToTaskId = form.get("replyToTaskId");
+  return replyToTaskId ? { clientMessageId, replyToTaskId: String(replyToTaskId) } : { clientMessageId };
+}
+
 function safeNext(value: string | null): string {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return "/";
   return value;
@@ -183,11 +201,16 @@ export function createAgentApp(options: { dbFile?: string; model?: ModelConfig }
         if (thread && req.method === "GET") {
           const conversation = dialogue.requireConversation(account, thread[1] as string);
           const tasks = dialogue.conversations.listTasks(conversation.id);
+          // taskId → 该任务当前的动作：每笔任务各自一张卡片，不互相覆盖。
           const actionByTask = new Map<string, ActionRecord>();
+          const schemaByTask = new Map<string, Record<string, unknown>>();
           for (const task of tasks) {
             if (!task.actionId) continue;
             const action = actions.actions.get(task.actionId);
-            if (action) actionByTask.set(task.actionId, action);
+            if (!action) continue;
+            actionByTask.set(task.id, action);
+            const schema = toolSchemaOf(store, action);
+            if (schema) schemaByTask.set(task.id, schema);
           }
           const latest = tasks.at(-1);
           sendHtml(
@@ -200,6 +223,8 @@ export function createAgentApp(options: { dbFile?: string; model?: ModelConfig }
               messages: dialogue.conversations.messages(conversation.id),
               tasks,
               actions: actionByTask,
+              schemas: schemaByTask,
+              turns: dialogue.conversations.turnsAwaitingClarification(conversation.id),
               events: latest ? dialogue.conversations.events(latest.id) : [],
               notice,
             }),
@@ -211,8 +236,9 @@ export function createAgentApp(options: { dbFile?: string; model?: ModelConfig }
         if (message && req.method === "POST") {
           const form = parseForm(await readBody(req));
           const text = (form.get("text") ?? "").trim();
+          const options = formOptions(form);
           try {
-            await dialogue.submit(account, message[1] as string, text);
+            await dialogue.submit(account, message[1] as string, text, options);
           } catch (error) {
             redirect(res, `/c/${message[1]}?msg=${encodeURIComponent(error instanceof Error ? error.message : String(error))}`);
             return;
@@ -221,13 +247,33 @@ export function createAgentApp(options: { dbFile?: string; model?: ModelConfig }
           return;
         }
 
+        // 澄清卡片：选定一笔任务后，连同原消息一起处理。
+        const turnReply = /^\/c\/([^/]+)\/turns\/([^/]+)\/reply$/.exec(url.pathname);
+        if (turnReply && req.method === "POST") {
+          const form = parseForm(await readBody(req));
+          const text = (form.get("text") ?? "").trim();
+          try {
+            await dialogue.submit(account, turnReply[1] as string, text, {
+              clarificationTurnId: turnReply[2] as string,
+              ...(form.get("taskId") ? { replyToTaskId: String(form.get("taskId")) } : {}),
+              clientMessageId: String(form.get("clientMessageId") ?? crypto.randomUUID()),
+            });
+          } catch (error) {
+            redirect(res, `/c/${turnReply[1]}?msg=${encodeURIComponent(error instanceof Error ? error.message : String(error))}`);
+            return;
+          }
+          redirect(res, `/c/${turnReply[1]}`);
+          return;
+        }
+
         const decision = /^\/t\/([^/]+)\/decision$/.exec(url.pathname);
         if (decision && req.method === "POST") {
           const form = parseForm(await readBody(req));
           const choice = form.get("decision") === "deny" ? "deny" : "approve";
+          const actionId = form.get("actionId");
           const task = dialogue.requireTask(account, decision[1] as string);
           try {
-            await dialogue.decide(account, task.id, choice);
+            await dialogue.decide(account, task.id, choice, actionId ? String(actionId) : undefined);
           } catch (error) {
             redirect(res, `/c/${task.conversationId}?msg=${encodeURIComponent(error instanceof Error ? error.message : String(error))}`);
             return;
@@ -276,14 +322,47 @@ export function createAgentApp(options: { dbFile?: string; model?: ModelConfig }
         const apiMessage = /^\/api\/conversations\/([^/]+)\/messages$/.exec(url.pathname);
         if (apiMessage && req.method === "POST") {
           const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
-          const result = await dialogue.submit(account, apiMessage[1] as string, typeof body["text"] === "string" ? String(body["text"]) : "");
-          json(res, 200, { task: result.task, outcome: result.result.outcome, text: result.result.text, actionId: result.result.actionId });
+          const options: { clientMessageId?: string; replyToTaskId?: string; clarificationTurnId?: string } = {};
+          if (typeof body["clientMessageId"] === "string" && body["clientMessageId"]) options.clientMessageId = body["clientMessageId"];
+          if (typeof body["replyToTaskId"] === "string" && body["replyToTaskId"]) options.replyToTaskId = body["replyToTaskId"];
+          if (typeof body["clarificationTurnId"] === "string" && body["clarificationTurnId"]) {
+            options.clarificationTurnId = body["clarificationTurnId"];
+          }
+          const submitted = await dialogue.submit(
+            account,
+            apiMessage[1] as string,
+            typeof body["text"] === "string" ? String(body["text"]) : "",
+            options,
+          );
+          if (submitted.kind === "asked") {
+            json(res, 200, {
+              kind: "asked",
+              turnId: submitted.turnId,
+              task: null,
+              question: submitted.question,
+              candidates: submitted.candidates,
+              outcome: "clarification",
+              text: submitted.question,
+              actionId: null,
+            });
+            return;
+          }
+          json(res, 200, {
+            kind: "task",
+            decision: submitted.decision,
+            turnId: submitted.turnId,
+            task: submitted.task,
+            outcome: submitted.result.outcome,
+            text: submitted.result.text,
+            actionId: submitted.result.actionId,
+          });
           return;
         }
         const apiDecision = /^\/api\/tasks\/([^/]+)\/decision$/.exec(url.pathname);
         if (apiDecision && req.method === "POST") {
           const body = JSON.parse((await readBody(req)) || "{}") as Record<string, unknown>;
-          const task = await dialogue.decide(account, apiDecision[1] as string, body["decision"] === "deny" ? "deny" : "approve");
+          const actionId = typeof body["actionId"] === "string" ? body["actionId"] : undefined;
+          const task = await dialogue.decide(account, apiDecision[1] as string, body["decision"] === "deny" ? "deny" : "approve", actionId);
           json(res, 200, { task });
           return;
         }

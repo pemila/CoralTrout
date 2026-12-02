@@ -14,6 +14,51 @@
     "min_healthy_instances": 2,
     "max_silence_minutes": 60
   },
+  "routing": {
+    "keywords": [
+      "告警",
+      "运维",
+      "静默",
+      "发布",
+      "回滚",
+      "重启",
+      "摘流",
+      "实例",
+      "日志"
+    ],
+    "actions": [
+      {
+        "key": "alert",
+        "keywords": [
+          "告警",
+          "静默",
+          "重启",
+          "摘流",
+          "回滚",
+          "日志"
+        ]
+      },
+      {
+        "key": "health",
+        "keywords": [
+          "健康",
+          "可用性",
+          "实例"
+        ]
+      }
+    ],
+    "objects": [
+      {
+        "kind": "service",
+        "label": "服务",
+        "id_params": [
+          "service"
+        ],
+        "mention": "\\b([a-z][a-z0-9-]*-api)\\b",
+        "normalize": "lower"
+      }
+    ]
+  },
   "tools": [
     {
       "id": "get_alerts",
@@ -34,7 +79,8 @@
         "properties": {
           "service": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "服务"
           }
         }
       },
@@ -62,7 +108,8 @@
         "properties": {
           "service": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "服务"
           }
         }
       },
@@ -91,11 +138,13 @@
         "properties": {
           "service": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "服务"
           },
           "node_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "节点"
           }
         }
       },
@@ -132,12 +181,14 @@
         "properties": {
           "scope": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "范围"
           },
           "minutes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 60
+            "maximum": 60,
+            "title": "分钟数"
           }
         }
       },
@@ -173,12 +224,14 @@
         "properties": {
           "service": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "服务"
           },
           "since_minutes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 120
+            "maximum": 120,
+            "title": "最近分钟数"
           }
         }
       },
@@ -206,7 +259,8 @@
         "properties": {
           "service": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "服务"
           }
         }
       },
@@ -235,7 +289,8 @@
         "properties": {
           "service": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "title": "服务"
           },
           "instance_ids": {
             "type": "array",
@@ -244,7 +299,8 @@
             "items": {
               "type": "string",
               "minLength": 1
-            }
+            },
+            "title": "实例列表"
           }
         }
       },

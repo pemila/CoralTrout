@@ -17,6 +17,7 @@
     "experiment:smoke": "node --experimental-strip-types experiments/harness/smoke.ts",
     "env:check": "node --experimental-strip-types scripts/env-check.ts",
     "agent:smoke": "node --experimental-strip-types scripts/agent-smoke.ts",
+    "trial:memory": "node --experimental-strip-types scripts/task-memory-trial.ts",
     "agent:api": "node --experimental-strip-types apps/agent-workspace/server.ts",
     "mock:operations": "node --experimental-strip-types examples/mock-backends/operations/server.ts",
     "mock:procurement": "node --experimental-strip-types examples/mock-backends/procurement/server.ts",

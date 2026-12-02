@@ -118,6 +118,9 @@ export function createEnvironment(input: {
   });
   const commerce = service.saveDomainPackage(PACKAGES.commerce);
   store.bindDomain({ projectId: project.id, environmentId: environment.id, domainPackageId: commerce.id, connectionId: connection.id });
+  // 域目录常备三个样例域：未绑定的域只提供词表，不提供能力（授权仍由绑定与发布决定）。
+  service.saveDomainPackage(PACKAGES.operations);
+  service.saveDomainPackage(PACKAGES.procurement);
 
   if (input.operationsBase) {
     // 摘流与静默用服务凭据：连接上不出现任何用户标识。

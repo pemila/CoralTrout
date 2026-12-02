@@ -11,6 +11,7 @@ import { fetchCommits, resetMock, startMock } from "../../experiments/harness/en
 import { buildServer as buildOperationsMock } from "../../examples/mock-backends/operations/server.ts";
 import { buildServer as buildProcurementMock } from "../../examples/mock-backends/procurement/server.ts";
 import { listen } from "../../src/http/json-server.ts";
+import { attributed } from "../support/dialogue.ts";
 import { startFakeModel, type FakeReply } from "../support/fake-model.ts";
 
 const commerce = JSON.parse(
@@ -154,10 +155,10 @@ test("同一对话可以处理另一类已授权业务", async () => {
     const account = accountOf(r);
     const conversation = dialogue.createConversation(account);
 
-    const first = await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流");
+    const first = attributed(await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流"));
     assert.equal(first.task.stage, "completed");
 
-    const second = await dialogue.submit(account, conversation.id, "checkout-api 告警看一下");
+    const second = attributed(await dialogue.submit(account, conversation.id, "checkout-api 告警看一下"));
     assert.equal(second.task.stage, "completed");
     assert.equal(second.result.routing.matched[0]?.domainId, "operations");
 
@@ -185,13 +186,13 @@ test("暂停后用户端下一次调用被拦，且不再请求模型", async ()
     const account = accountOf(r);
     const conversation = dialogue.createConversation(account);
 
-    const before = await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流");
+    const before = attributed(await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流"));
     assert.equal(before.task.stage, "completed");
     const callsBefore = fake.requests.length;
 
     r.app.service.pause(r.projectId, r.environmentId);
 
-    const blocked = await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流");
+    const blocked = attributed(await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流"));
     assert.equal(blocked.task.stage, "blocked");
     assert.match(blocked.result.text, /没有任何已发布且已启用的能力/);
     assert.equal(fake.requests.length, callsBefore, "被拦的请求不应调用模型");
@@ -209,12 +210,12 @@ test("撤权后用户端下一次调用被拦", async () => {
     const dialogue = dialogueOf(r);
     const account = accountOf(r);
     const conversation = dialogue.createConversation(account);
-    await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流");
+    await attributed(await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流"));
     const callsBefore = fake.requests.length;
 
     r.app.store.removeMember(r.projectId, r.accountId);
 
-    const blocked = await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流");
+    const blocked = attributed(await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流"));
     assert.equal(blocked.task.stage, "blocked");
     assert.equal(fake.requests.length, callsBefore);
   } finally {
@@ -260,7 +261,7 @@ test("重复确认：第二次拒绝执行，提交数保持 1", async () => {
     const dialogue = dialogueOf(r);
     const account = accountOf(r);
     const conversation = dialogue.createConversation(account);
-    const { task } = await dialogue.submit(account, conversation.id, "订单 SO-001 的杯子碎了，退掉这只");
+    const { task } = attributed(await dialogue.submit(account, conversation.id, "订单 SO-001 的杯子碎了，退掉这只"));
     assert.equal(task.stage, "approval");
 
     const approved = await dialogue.decide(account, task.id, "approve");
@@ -285,7 +286,7 @@ test("限流（429）：本次任务判为失败，不重试、不产生提交",
     const dialogue = dialogueOf(r);
     const account = accountOf(r);
     const conversation = dialogue.createConversation(account);
-    const result = await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流");
+    const result = attributed(await dialogue.submit(account, conversation.id, "查询订单 SO-001 的物流"));
 
     assert.equal(result.task.stage, "failed");
     assert.equal(result.result.stopReason, "model_error");
@@ -330,7 +331,6 @@ test("待确认目标不被后续消息改变：两个待确认动作互不影�
         ],
       },
     },
-    { message: { content: "请确认退款" } },
     {
       message: {
         content: null,
@@ -348,7 +348,7 @@ test("待确认目标不被后续消息改变：两个待确认动作互不影�
     const account = accountOf(r);
     const conversation = dialogue.createConversation(account);
 
-    const first = await dialogue.submit(account, conversation.id, "订单 SO-001 的杯子碎了，退掉这只");
+    const first = attributed(await dialogue.submit(account, conversation.id, "订单 SO-001 的杯子碎了，退掉这只"));
     assert.equal(first.task.stage, "approval");
     assert.ok(first.task.actionId);
     const original = r.app.actions.actions.get(first.task.actionId);
@@ -357,7 +357,7 @@ test("待确认目标不被后续消息改变：两个待确认动作互不影�
     assert.equal(original.params["quote_id"], quoted.id);
 
     // 对话里接着说另一件事：不能改掉上一笔待确认动作的目标
-    const second = await dialogue.submit(account, conversation.id, "把 R-77 提交报销");
+    const second = attributed(await dialogue.submit(account, conversation.id, "把 R-77 提交报销"));
     assert.equal(second.task.stage, "approval", String(second.result.text));
     assert.notEqual(second.task.id, first.task.id);
 

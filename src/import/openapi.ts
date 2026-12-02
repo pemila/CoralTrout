@@ -8,7 +8,7 @@
  *   保存时会因域配置包校验失败而被拦下。
  *
  * 支持的扩展（写在 operation 或根节点 `x-control-plane` 下）：
- * - domain_id / version / title / description
+ * - domain_id / version / title / description / routing（路由与业务对象声明）
  * - identity: user_passthrough | shared_credential | none
  * - approval: none | single | dual
  * - reversibility / impact
@@ -201,12 +201,20 @@ export function importOpenApi(input: unknown, options: { domainId?: string; vers
 
   if (tools.length === 0) problems.push("没有可转换的路径（paths 为空或方法不受支持）");
 
+  // 路由声明由业务域自带；导入器只透传，不替业务域编词。
+  const rawRouting = defaults["routing"];
+  const routing =
+    rawRouting && typeof rawRouting === "object" && !Array.isArray(rawRouting)
+      ? (rawRouting as DomainPackage["routing"])
+      : null;
+
   const pkg: DomainPackage = {
     domain_id: domainId,
     version: str(defaults["version"]) ?? options.version ?? "0.1.0",
     title,
     ...(str(info["description"]) ? { description: str(info["description"]) as string } : {}),
     connection_slots: [{ name: `${domainId.replace(/-/g, "_")}_api`.slice(0, 32), protocol: "http-json", required: true }],
+    ...(routing ? { routing } : {}),
     tools,
   };
 

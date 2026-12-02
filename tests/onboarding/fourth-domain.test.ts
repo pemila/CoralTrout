@@ -13,6 +13,7 @@ import { createAgentApp, type AgentApp } from "../../apps/agent-workspace/server
 import { buildServer as buildBookingMock } from "../../examples/mock-backends/booking/server.ts";
 import { listen } from "../../src/http/json-server.ts";
 import type { ModelConfig } from "../../src/config/env.ts";
+import { attributed } from "../support/dialogue.ts";
 import { startFakeModel } from "../support/fake-model.ts";
 
 let booking: Server;
@@ -145,7 +146,7 @@ test("统一对话直接使用第四域：没有新增业务入口或关键词�
   assert.ok(dialogue);
 
   const conversation = dialogue.createConversation(account);
-  const result = await dialogue.submit(account, conversation.id, "查一下有哪些会议室可以订");
+  const result = attributed(await dialogue.submit(account, conversation.id, "查一下有哪些会议室可以订"));
   assert.equal(result.task.stage, "completed", String(result.result.text));
   assert.match(result.result.text, /A 会议室/);
   assert.equal(result.result.routing.matched[0]?.domainId, "booking");

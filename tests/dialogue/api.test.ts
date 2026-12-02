@@ -7,6 +7,7 @@ import { createAgentApp, type AgentApp } from "../../apps/agent-workspace/server
 import type { ModelConfig } from "../../src/config/env.ts";
 import type { DomainPackage } from "../../src/contracts/domain-package.ts";
 import { fetchCommits, resetMock, startMock } from "../../experiments/harness/environment.ts";
+import { newMemory } from "../../src/dialogue/memory.ts";
 import { startFakeModel, type FakeReply } from "../support/fake-model.ts";
 
 const commerce = JSON.parse(
@@ -206,6 +207,54 @@ test("对话 API：别的账号读不到我的会话", async () => {
     const otherToken = harness.api.sessions.create(other.id);
     const reply = await call(harness, "GET", `/api/conversations/${conversationId}`, undefined, `grouper_session=${encodeURIComponent(otherToken)}`);
     assert.equal(reply.status, 403);
+  } finally {
+    await harness.close();
+    await fake.close();
+  }
+});
+
+test("对话 API：归属待澄清时返回空任务与候选，重试回放同一轮", async () => {
+  await resetMock(mockBase);
+  const fake = await startFakeModel([]);
+  const harness = await startApi(fake.base);
+  try {
+    const created = await call(harness, "POST", "/api/conversations", {});
+    const conversationId = String((created.json["conversation"] as Record<string, unknown>)["id"]);
+    const dialogue = harness.api.dialogue;
+    assert.ok(dialogue);
+    for (const order of ["SO-005", "SO-006"]) {
+      const intent = `把 ${order} 改到周六配送`;
+      const task = dialogue.conversations.createTask({ conversationId, intent });
+      dialogue.conversations.insertMemory({
+        taskId: task.id,
+        ...newMemory(intent, new Date().toISOString()),
+        businessObject: { kind: "order", id: order },
+        pendingField: { key: "delivery_day", toolId: "reschedule_delivery", property: "slot_id", schema: {}, question: "哪一天？", constraints: [] },
+      });
+    }
+
+    const sent = await call(harness, "POST", `/api/conversations/${conversationId}/messages`, {
+      text: "那周六呢？",
+      clientMessageId: "api-m-1",
+    });
+    assert.equal(sent.json["kind"], "asked");
+    assert.equal(sent.json["task"], null);
+    assert.equal((sent.json["candidates"] as unknown[]).length, 2);
+    assert.match(String(sent.json["question"]), /哪一笔/);
+
+    const replay = await call(harness, "POST", `/api/conversations/${conversationId}/messages`, {
+      text: "那周六呢？",
+      clientMessageId: "api-m-1",
+    });
+    assert.equal(replay.json["turnId"], sent.json["turnId"]);
+    assert.equal(replay.json["kind"], "asked");
+
+    const conflict = await call(harness, "POST", `/api/conversations/${conversationId}/messages`, {
+      text: "换一句话",
+      clientMessageId: "api-m-1",
+    });
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.json["error"], "idempotency_conflict");
   } finally {
     await harness.close();
     await fake.close();

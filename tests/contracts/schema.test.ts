@@ -23,7 +23,7 @@ const insertRelease = `insert into releases
   (id, project_id, environment_id, seq, snapshot, catalog_hash, parent_id, publisher, active, created_at)
   values (?, 'p1', 'e1', ?, '{}', ?, ?, 'u1', ?, '2026-01-01T00:00:00Z')`;
 
-test("schema 可执行，十八张表齐全", () => {
+test("schema 可执行，二十张表齐全", () => {
   const db = open();
   const rows = db.prepare("select name from sqlite_master where type = 'table' order by name").all();
   const names = rows.map((r) => (r as { name: string }).name).filter((n) => !n.startsWith("sqlite_"));
@@ -34,7 +34,9 @@ test("schema 可执行，十八张表齐全", () => {
     "bindings",
     "connections",
     "conversation_messages",
+    "conversation_task_memory",
     "conversation_tasks",
+    "conversation_turns",
     "conversations",
     "credentials",
     "dispatches",

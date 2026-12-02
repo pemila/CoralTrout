@@ -7,7 +7,7 @@
 import { complete, ModelError, type ChatMessage, type ModelReply, type ToolCall, type ToolDefinition, type Usage } from "./client.ts";
 import type { ModelConfig } from "../config/env.ts";
 
-export type StopReason = "completed" | "step_limit" | "model_error" | "timeout";
+export type StopReason = "completed" | "step_limit" | "model_error" | "timeout" | "halted";
 
 export interface LoopEvent {
   type: "assistant" | "tool_call" | "tool_result" | "stop";
@@ -18,6 +18,8 @@ export interface LoopEvent {
 
 export interface ToolExecution {
   content: string;
+  /** 工具要求立即结束本轮：澄清与首个待确认提议都用它 */
+  halt?: boolean;
 }
 
 export interface LoopOptions {
@@ -74,19 +76,31 @@ export async function runLoop(options: LoopOptions): Promise<LoopResult> {
       break;
     }
 
+    let halted = false;
     for (const toolCall of reply.toolCalls) {
       options.onEvent?.({ type: "tool_call", step: steps, name: toolCall.name });
       let content: string;
+      let halt = false;
       try {
-        content = (await options.execute(toolCall)).content;
+        const execution = await options.execute(toolCall);
+        content = execution.content;
+        halt = execution.halt === true;
       } catch (failure) {
         content = JSON.stringify({ error: failure instanceof Error ? failure.message : String(failure) });
       }
       options.onEvent?.({ type: "tool_result", step: steps, name: toolCall.name, detail: content.slice(0, 200) });
       messages.push({ role: "tool", toolCallId: toolCall.id, name: toolCall.name, content });
+      if (halt) {
+        halted = true;
+        break;
+      }
     }
 
     if (reply.toolCalls.length > 0) finalText = reply.text;
+    if (halted) {
+      stopReason = "halted";
+      break;
+    }
   }
 
   options.onEvent?.({ type: "stop", step: steps, detail: stopReason });

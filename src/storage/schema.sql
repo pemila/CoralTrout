@@ -236,3 +236,46 @@ create table if not exists task_events (
   at         text not null,
   unique (task_id, seq)
 );
+
+-- 任务记忆：一个任务一行。修订号用于乐观并发：模型返回后按它核验，过时结果失效。
+-- 结构见 src/dialogue/memory.ts；这里只存结构化 JSON，不存对话原文。
+create table if not exists conversation_task_memory (
+  task_id         text primary key references conversation_tasks (id) on delete cascade,
+  revision        integer not null default 1,
+  goal            text not null,
+  business_object text,
+  conditions      text not null default '[]',
+  pending_field   text,
+  evidence        text not null default '[]',
+  scope           text,
+  derived         integer not null default 0 check (derived in (0, 1)),
+  needs_confirmation integer not null default 0 check (needs_confirmation in (0, 1)),
+  updated_at      text not null
+);
+
+-- 轮次：一条用户消息一行。归属决策、待选任务与重试去重都在这里。
+-- client_message_id 只在调用方提供时写入；唯一约束冲突时按内容哈希判定复用或冲突。
+create table if not exists conversation_turns (
+  id                text primary key,
+  conversation_id   text not null references conversations (id) on delete cascade,
+  user_message_id   text not null references conversation_messages (id) on delete cascade,
+  client_message_id text,
+  content_hash      text not null,
+  state             text not null check (state in ('created', 'running', 'awaiting_clarification', 'completed', 'failed')),
+  decision          text check (decision in ('continue', 'new', 'status', 'ask')),
+  source            text,
+  task_id           text,
+  candidates        text not null default '[]',
+  reply_message_id  text,
+  usage             text,
+  result            text,
+  created_at        text not null,
+  updated_at        text not null,
+  unique (conversation_id, client_message_id)
+);
+
+create index if not exists conversation_turns_thread
+  on conversation_turns (conversation_id, created_at);
+
+create index if not exists conversation_turns_task
+  on conversation_turns (task_id);
